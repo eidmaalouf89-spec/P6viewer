@@ -360,7 +360,7 @@ class XERLoader:
 
         for wbs in project.wbs_nodes:
             wbs.children.sort(key=lambda w: (
-                int(w.seq_num) if w.seq_num.isdigit() else 9999,
+                int(w.seq_num) if str(w.seq_num).isdigit() else 9999,
                 w.wbs_name
             ))
 
@@ -402,8 +402,10 @@ class XERLoader:
                     pred_rel.task_code = pred_act.task_code
                     pred_rel.task_name = pred_act.task_name
                     succ_rel = Relationship(
-                        task_id=act.task_id, task_code=act.task_code,
-                        task_name=act.task_name, rel_type=pred_rel.rel_type,
+                        task_id=act.task_id,
+                        task_code=act.task_code,
+                        task_name=act.task_name,
+                        rel_type=pred_rel.rel_type,
                         lag_days=pred_rel.lag_days,
                     )
                     pred_act.successors.append(succ_rel)
@@ -417,8 +419,7 @@ class XERLoader:
         self._walk_tree_for_rows(project.wbs_root)
 
     def _walk_tree_for_rows(self, node):
-        sorted_acts = sorted(node.activities, key=lambda a: a.task_code)
-        for act in sorted_acts:
+        for act in sorted(node.activities, key=lambda a: a.task_code):
             act.row_number = self._row_counter
             self._row_counter += 1
         for child in node.children:
