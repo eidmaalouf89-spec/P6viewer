@@ -1,0 +1,5 @@
+# PyP6XER provides the `xerparser` package (Reader, Projects, etc.).
+# Do NOT install the unrelated PyPI package named `xerparser` (different
+# project) — it overwrites xerparser/__init__.py and breaks PyP6XER.
+pyp6xer>=1.16.0
+PySide6>=6.5.0
