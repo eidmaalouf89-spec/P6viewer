@@ -174,17 +174,25 @@ def get_stylesheet() -> str:
     }}
     QTreeView::item {{
         padding: 3px 4px;
-        border-bottom: 1px solid {P6Colors.TABLE_GRID_LINE};
+        /* NOTE: No background-color here — WBSColorDelegate controls row backgrounds.
+           Setting background-color on ::item in QSS would override the model's
+           BackgroundRole and erase all WBS band colours. */
     }}
     QTreeView::item:selected {{
+        /* WBS rows: selection handled by WBSColorDelegate (semi-transparent overlay).
+           Activity rows: standard Qt selection styling. */
         background-color: {P6Colors.TREE_SELECTED};
         color: {P6Colors.TREE_TEXT};
     }}
     QTreeView::item:hover {{
+        /* WBS rows: hover handled by WBSColorDelegate.
+           Activity rows: standard hover. */
         background-color: #dfe7f0;
     }}
     QTreeView::branch {{
-        background-color: {P6Colors.TREE_BG};
+        /* No background-color — inherit the viewport (TREE_BG).
+           Forcing a fixed colour here would make the branch area clash with
+           the coloured WBS bands painted by WBSColorDelegate. */
     }}
     QHeaderView::section {{
         background-color: {P6Colors.TABLE_HEADER_BG};

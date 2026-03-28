@@ -23,9 +23,11 @@ from PySide6.QtCore import Qt, QSize
 from PySide6.QtGui import QAction, QFont, QDragEnterEvent, QDropEvent
 
 from ui.theme import P6Colors, P6Fonts, get_stylesheet
-from ui.activity_tree_model import ActivityTreeModel, format_date
+from ui.activity_tree_model import ActivityTreeModel, WBSColorDelegate, format_date
+from ui.group_sort_dialog import GroupAndSortDialog
 from core.xer_loader import XERLoader
 from core.data_model import ProjectData, Activity
+from core.group_sort_config import GroupSortConfig, create_default_config, extend_config_to_depth
 
 
 class TopViewTabs(QWidget):
@@ -299,6 +301,8 @@ class MainWindow(QMainWindow):
         self._project_data = None
         self._tree_model = ActivityTreeModel()
         self._loader = XERLoader()
+        # Group & Sort config persists for the entire session
+        self._group_sort_config: GroupSortConfig = create_default_config()
         self._create_menus()
         self._create_toolbar()
         self._create_central_layout()
@@ -324,6 +328,10 @@ class MainWindow(QMainWindow):
         self.act_cols = QAction("&Columns...", self)
         self.act_cols.setEnabled(False)
         vm.addAction(self.act_cols)
+        self.act_group_sort = QAction("&Group and Sort...", self)
+        self.act_group_sort.setShortcut("Ctrl+G")
+        self.act_group_sort.triggered.connect(self._on_group_sort)
+        vm.addAction(self.act_group_sort)
         vm.addSeparator()
         self.act_zi = QAction("Zoom &In", self); self.act_zi.setShortcut("Ctrl++"); self.act_zi.setEnabled(False)
         self.act_zo = QAction("Zoom &Out", self); self.act_zo.setShortcut("Ctrl+-"); self.act_zo.setEnabled(False)
@@ -350,6 +358,7 @@ class MainWindow(QMainWindow):
         tb.addAction(self.act_bl)
         tb.addSeparator()
         tb.addAction(self.act_cols)
+        tb.addAction(self.act_group_sort)
 
     def _create_central_layout(self):
         c = QWidget()
@@ -364,6 +373,12 @@ class MainWindow(QMainWindow):
         self.gantt_panel = GanttPanel()
         self.detail_panel = DetailPanel()
         self.act_panel.tree.setModel(self._tree_model)
+        # WBSColorDelegate: paints WBS band row backgrounds from BackgroundRole.
+        # Must be installed AFTER setModel(). Alternating row colors must be OFF
+        # so Qt doesn't paint its own alternate-background-color over our bands.
+        self.act_panel.tree.setAlternatingRowColors(False)
+        self._wbs_delegate = WBSColorDelegate(self.act_panel.tree)
+        self.act_panel.tree.setItemDelegate(self._wbs_delegate)
         sel = self.act_panel.tree.selectionModel()
         sel.currentChanged.connect(self._on_sel)
         hs = QSplitter(Qt.Orientation.Horizontal)
@@ -412,6 +427,32 @@ class MainWindow(QMainWindow):
         if fp:
             self._load(fp)
 
+    def _on_group_sort(self):
+        """Open the Group & Sort dialog. Apply/OK updates the tree; Cancel reverts."""
+        # Determine actual WBS depth from loaded project (or default to 8)
+        max_depth = 8
+        if self._project_data and self._project_data.wbs_nodes:
+            depths = [n.level for n in self._project_data.wbs_nodes if n.level]
+            if depths:
+                max_depth = max(depths)
+
+        # Ensure config has entries for every depth we know about
+        extend_config_to_depth(self._group_sort_config, max_depth)
+
+        dlg = GroupAndSortDialog(self._group_sort_config, max_depth, self)
+
+        # Apply immediately when user clicks Apply (or OK)
+        dlg.config_applied.connect(self._apply_group_sort_config)
+
+        dlg.exec()
+        # If the user cancelled, the dialog emits the original config via
+        # config_applied so the tree is also reverted automatically.
+
+    def _apply_group_sort_config(self, config: GroupSortConfig):
+        """Receive a config from the dialog and push it to the tree model."""
+        self._group_sort_config = config
+        self._tree_model.set_config(config)
+
     def _load(self, fp):
         fn = os.path.basename(fp)
         self._current_file = fp
@@ -421,7 +462,22 @@ class MainWindow(QMainWindow):
         try:
             self._project_data = self._loader.load(fp)
             p = self._project_data
+
+            # Determine actual WBS depth in this file
+            max_depth = 8
+            if p.wbs_nodes:
+                depths = [n.level for n in p.wbs_nodes if n.level]
+                if depths:
+                    max_depth = max(depths)
+
+            # Extend the session config if this file is deeper than before
+            # (never shrinks — preserves user's custom colours for shallow levels)
+            extend_config_to_depth(self._group_sort_config, max_depth)
+
+            # Load project and immediately apply the current Group & Sort config
             self._tree_model.set_project(p)
+            self._tree_model.set_config(self._group_sort_config)
+
             t = self.act_panel.tree
             cols = self._tree_model.get_columns()
             for i, c in enumerate(cols):
